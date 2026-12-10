@@ -4,7 +4,7 @@
 // GitHub Pages: /GIS/
 // ============================================================
 
-const APP_PREFIX = "GIS";
+const APP_PREFIX = "GIS1";
 const VERSION = "v2";
 
 const CACHE_NAME = `${APP_PREFIX}-${VERSION}`;
