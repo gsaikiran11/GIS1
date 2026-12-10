@@ -8,7 +8,7 @@ const APP_PREFIX = "GIS";
 const VERSION = "v2";
 
 const CACHE_NAME = `${APP_PREFIX}-${VERSION}`;
-const APP_ROOT = "/GIS/";
+const APP_ROOT = "/GIS1/";
 
 
 // ============================================================
@@ -22,11 +22,11 @@ const APP_ROOT = "/GIS/";
 //
 
 const PRECACHE = [
-    "/GIS/",
-    "/GIS/index.html",
-    "/GIS/0. app.js",
-    "/GIS/style.css",
-    "/GIS/manifest.json"
+    "/GIS1/",
+    "/GIS1/index.html",
+    "/GIS1/0. app.js",
+    "/GIS1/style.css",
+    "/GIS1/manifest.json"
 ];
 
 
@@ -291,7 +291,7 @@ async function networkFirst(request) {
         // Final fallback to application shell.
         const index =
             await cache.match(
-                "/GIS/index.html"
+                "/GIS1/index.html"
             );
 
         if (index) {
