@@ -227,7 +227,7 @@
     <script>
         if ("serviceWorker" in navigator && window.isSecureContext) {
             window.addEventListener("load", function () {
-                navigator.serviceWorker.register("/GIS/sw.js", { scope: "/GIS/" })
+                navigator.serviceWorker.register("/GIS1/sw.js", { scope: "/GIS1/" })
                     .then(function (registration) {
                         console.info("[GIS1 PWA] Service worker ready:", registration.scope);
                     })
