@@ -64,7 +64,7 @@ self.addEventListener("install", (event) => {
                             } else {
 
                                 console.warn(
-                                    "[GIS SW] Precache failed:",
+                                    "[GIS1 SW] Precache failed:",
                                     url,
                                     response.status
                                 );
@@ -74,7 +74,7 @@ self.addEventListener("install", (event) => {
                         } catch (error) {
 
                             console.warn(
-                                "[GIS SW] Could not precache:",
+                                "[GIS1 SW] Could not precache:",
                                 url,
                                 error
                             );
@@ -118,7 +118,7 @@ self.addEventListener("activate", (event) => {
                         ) {
 
                             console.log(
-                                "[GIS SW] Deleting old cache:",
+                                "[GIS1 SW] Deleting old cache:",
                                 cacheName
                             );
 
@@ -277,7 +277,7 @@ async function networkFirst(request) {
     } catch (error) {
 
         console.warn(
-            "[GIS SW] Network unavailable:",
+            "[GIS1 SW] Network unavailable:",
             request.url
         );
 
@@ -396,7 +396,7 @@ async function cacheFirst(request) {
     } catch (error) {
 
         console.warn(
-            "[GIS SW] Resource unavailable:",
+            "[GIS1 SW] Resource unavailable:",
             request.url
         );
 
@@ -480,7 +480,7 @@ async function safeCachePut(
         // to be cached. Do not let that break the map.
 
         console.warn(
-            "[GIS SW] Cache write skipped:",
+            "[GIS1 SW] Cache write skipped:",
             request.url
         );
 
