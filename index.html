@@ -8,6 +8,10 @@
     <meta name="viewport"
           content="width=device-width, initial-scale=1.0">
 
+    <meta name="theme-color" content="#0d6efd">
+    <link rel="manifest" href="/GIS/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/GIS/icons/image_192x192.png">
+
     <title>Web Map Survey</title>
 
     <!-- OpenLayers CSS -->
@@ -39,7 +43,7 @@
     <!-- Our JavaScript -->
     <script>
         (function () {
-            var repository = "gsaikiran11/GIS1";
+            var repository = "gsaikiran11/GIS";
             // First check compares changes made after this deployed baseline.
             var initialCommit = "68bd4b1ce29a8ba2d958c7e55b1cfea2095cbc08";
             var updateStateKey = "web-map-survey-repo-update-v1";
@@ -63,6 +67,8 @@
                 "js/14. Attribute Join.js",
                 "js/15. shapefile-repair-tool.js",
                 "js/16. topology-error-tool.js",
+                "js/team-tracker-config.js",
+                "js/17. Team Tracker.js",
                 
 
                 "js/DRAGGABLE CONTROL POSITION MANAGER.js"
@@ -218,7 +224,19 @@
         })();
     </script>
 
-
+    <script>
+        if ("serviceWorker" in navigator && window.isSecureContext) {
+            window.addEventListener("load", function () {
+                navigator.serviceWorker.register("/GIS/sw.js", { scope: "/GIS/" })
+                    .then(function (registration) {
+                        console.info("[GIS PWA] Service worker ready:", registration.scope);
+                    })
+                    .catch(function (error) {
+                        console.warn("[GIS PWA] Service worker registration failed:", error);
+                    });
+            });
+        }
+    </script>
 
 </body>
 
