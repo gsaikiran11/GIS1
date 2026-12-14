@@ -509,7 +509,7 @@ function installStyles() {
 
             left: 12px;
 
-            z-index: 21474 !important;
+            z-index: 18000 !important;
 
             display: flex;
 
