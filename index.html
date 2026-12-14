@@ -52,7 +52,6 @@
             // First check compares changes made after this deployed baseline.
             var initialCommit = "68bd4b1ce29a8ba2d958c7e55b1cfea2095cbc08";
             var updateStateKey = "web-map-survey-repo-update-v1";
-            var checkInterval = 7 * 24 * 60 * 60 * 1000;
             var retryInterval = 60 * 60 * 1000;
             var scripts = [
                 "js/0. app.js",
@@ -147,7 +146,7 @@
                 window.setTimeout(checkForUpdates, delay);
             }
 
-            async function clearCachedScripts(files) {
+            async function clearCachedAssets(files) {
                 if (!window.caches || !files.length) return;
                 var paths = new Set(files.map(function (file) {
                     return new URL(file, window.location.href).pathname;
@@ -181,7 +180,6 @@
                     if (latest.sha === state.commit) {
                         state.checkedAt = now;
                         saveState();
-                        scheduleCheck(checkInterval);
                         return;
                     }
 
@@ -195,6 +193,7 @@
                     }
 
                     var changedScripts = [];
+                    var changedStyles = [];
                     var indexChanged = false;
                     comparison.files.forEach(function (file) {
                         if (!file || typeof file.filename !== "string") return;
@@ -218,22 +217,29 @@
                         }
                     });
 
+                    comparison.files.forEach(function (file) {
+                        if (file && typeof file.filename === "string" && /^css\/.+\.css$/i.test(file.filename)) {
+                            changedStyles.push(file.filename);
+                        }
+                    });
+
                     window.__APP_REMOVED_SCRIPTS__ = state.removedScripts;
                     state.commit = latest.sha;
                     state.checkedAt = now;
                     saveState();
 
-                    if (changedScripts.length || indexChanged) {
+                    if (changedScripts.length || changedStyles.length || indexChanged) {
                         console.info("[App updates] Applying repository changes.", {
                             scripts: changedScripts,
+                            stylesheets: changedStyles,
                             indexChanged: indexChanged
                         });
                         try {
-                            await clearCachedScripts(changedScripts.map(function (file) {
+                            await clearCachedAssets(changedScripts.map(function (file) {
                                 return file.replace(/ \(removed\)$/, "");
-                            }));
+                            }).concat(changedStyles));
                         } catch (cacheError) {
-                            console.warn("[App updates] Could not remove old script cache entries.", cacheError);
+                            console.warn("[App updates] Could not remove old asset cache entries.", cacheError);
                         }
                         var reloadURL = new URL(window.location.href);
                         if (indexChanged) {
@@ -243,16 +249,14 @@
                         return;
                     }
 
-                    scheduleCheck(checkInterval);
                 } catch (error) {
                     console.warn("[App updates] Update check failed; will retry.", error);
                     scheduleCheck(retryInterval);
                 }
             }
 
-            // Check once on every page open, then keep a slower background
-            // check for pages that remain open. The cached app still works if
-            // GitHub is unreachable and the browser is offline.
+            // Check once on every page open. If GitHub is unreachable, keep
+            // the cached app and retry after an hour while this page remains open.
             scheduleCheck(1000);
         })();
     </script>
