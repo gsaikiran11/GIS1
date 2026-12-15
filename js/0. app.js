@@ -1,5 +1,5 @@
 const GITHUB_OWNER = "gsaikiran11",
-  GITHUB_REPO = "GIS",
+  GITHUB_REPO = "GIS1",
   GITHUB_BRANCH = "main",
   GITHUB_LAYER_FOLDER = "layers",
   PMTILES_CADASTRAL_URL =
