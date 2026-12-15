@@ -142,6 +142,7 @@
         labelLayer: null,
         savedResultLayer: null,
         savedLabelLayer: null,
+        savedLayersVisible: true,
         selLayer: null,
         refLayer: null,
         nodeLayer: null,
@@ -662,7 +663,8 @@
             #${CONFIG.buttonId}:hover{background:#f1f5f9;}
             #${CONFIG.buttonId}.on{background:#dc2626;color:#fff;border-color:#b91c1c;}
 
-            #${CONFIG.panelId}{position:fixed;top:16px;right:16px;width:352px;
+            #${CONFIG.panelId}{position:fixed;top:12px;left:12px;right:auto;width:360px;
+                max-width:calc(100vw - 24px);
                 max-height:calc(100vh - 32px);background:#fff;border-radius:10px;
                 box-shadow:0 8px 30px rgba(0,0,0,.28);border:1px solid #cbd5e1;
                 font-family:system-ui,-apple-system,Arial,sans-serif;font-size:13px;
@@ -744,6 +746,14 @@
                 margin-bottom:12px;}
             .sd-header{display:flex;justify-content:space-between;align-items:center;
                 font-weight:700;font-size:12px;margin-bottom:8px;color:#0f172a;}
+            .sd-header-title{min-width:0;}
+            .sd-layer-toggle{width:28px;height:28px;flex:0 0 28px;display:inline-flex;
+                align-items:center;justify-content:center;border:1px solid #cbd5e1;
+                border-radius:6px;background:#fff;color:#475569;cursor:pointer;
+                transition:background .15s,border-color .15s,color .15s;}
+            .sd-layer-toggle:hover{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8;}
+            .sd-layer-toggle[aria-pressed="true"]{color:#15803d;border-color:#86efac;background:#f0fdf4;}
+            .sd-layer-toggle svg{width:16px;height:16px;display:block;}
             .sd-search{position:relative;margin-bottom:8px;}
             .sd-search input{width:100%;box-sizing:border-box;padding:6px 26px 6px 28px;
                 border:1px solid #cbd5e1;border-radius:14px;font-size:11px;}
@@ -789,7 +799,6 @@
             #${CONFIG.topBarId} .cbtn{background:#dc2626;}
 
             @media (max-width:600px){
-                #${CONFIG.panelId}{width:calc(100vw - 20px);right:10px;top:10px;}
                 #${CONFIG.buttonId}{bottom:20px;right:14px;}
             }
         `;
@@ -814,6 +823,11 @@
         var p = document.getElementById(CONFIG.panelId);
         p.innerHTML = html;
         p.classList.remove("hide");
+        // The panel is rendered asynchronously after tool setup. Place it with
+        // the manager now, before the browser paints its first visible frame.
+        if (window.MapToolManager && window.MapToolManager.layoutPanels) {
+            window.MapToolManager.layoutPanels();
+        }
         var bodyEl = p.querySelector(".mb");
         if (bodyEl && STATE.panelCollapsed) bodyEl.classList.add("collapsed");
         var mnBtn = p.querySelector(".mn");
@@ -1032,6 +1046,7 @@
         });
         if (eRes && eLbl) {
             STATE.savedResultLayer = eRes; STATE.savedLabelLayer = eLbl;
+            STATE.savedLayersVisible = eRes.getVisible() !== false && eLbl.getVisible() !== false;
             loadSavedSplitsIntoLayers(); return;
         }
         STATE.savedResultLayer = new ol.layer.Vector({
@@ -1046,7 +1061,28 @@
         });
         STATE.map.addLayer(STATE.savedResultLayer);
         STATE.map.addLayer(STATE.savedLabelLayer);
+        STATE.savedLayersVisible = true;
         loadSavedSplitsIntoLayers();
+    }
+
+    function setSavedLayersVisible(visible) {
+        STATE.savedLayersVisible = !!visible;
+        [STATE.savedResultLayer, STATE.savedLabelLayer].forEach(function (layer) {
+            if (layer && typeof layer.setVisible === "function") layer.setVisible(STATE.savedLayersVisible);
+        });
+        updateSavedLayersToggle();
+    }
+
+    function updateSavedLayersToggle() {
+        var button = document.getElementById("sd-saved-layers-toggle");
+        if (!button) return;
+        var visible = STATE.savedLayersVisible;
+        button.setAttribute("aria-pressed", visible ? "true" : "false");
+        button.setAttribute("aria-label", (visible ? "Hide" : "Show") + " saved split layers");
+        button.title = (visible ? "Hide" : "Show") + " saved split polygons and area labels";
+        button.innerHTML = visible
+            ? '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/></svg>'
+            : '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m3 3 18 18M10.6 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1.4 0 2.7-.3 3.8-.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
     }
 
     function removeResultLayers() {
@@ -1373,8 +1409,10 @@
 
         wrap.innerHTML =
             '<div class="sd-box">' +
-                '<div class="sd-header"><span>📁 Saved Splits (' + all.length +
-                    ') · Live parcels: ' + liveParcelCount() + '</span></div>' +
+                '<div class="sd-header"><span class="sd-header-title">📁 Saved Splits (' + all.length +
+                    ') · Live parcels: ' + liveParcelCount() + '</span>' +
+                    '<button type="button" class="sd-layer-toggle" id="sd-saved-layers-toggle" ' +
+                    'aria-pressed="' + (STATE.savedLayersVisible ? 'true' : 'false') + '"></button></div>' +
                 '<div class="sd-search">' +
                     '<span class="ic">🔍</span>' +
                     '<input type="text" id="sd-q" placeholder="Search ID, description, date..." ' +
@@ -1385,6 +1423,10 @@
                 '<button class="' + wipeCls + '" id="wipe-local-btn" ' +
                     'style="padding:6px;font-size:11px;">' + wipeTxt + '</button>' +
             '</div>';
+
+        var layerToggle = document.getElementById("sd-saved-layers-toggle");
+        if (layerToggle) layerToggle.onclick = function () { setSavedLayersVisible(!STATE.savedLayersVisible); };
+        updateSavedLayersToggle();
 
         var q = document.getElementById("sd-q");
         q.oninput = function () { STATE.searchQuery = this.value; renderSavedList(); };
