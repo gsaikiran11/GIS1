@@ -58,9 +58,25 @@ const osmLayer = new ol.layer.Tile({
       center: ol.proj.transform([78, 15.8], "EPSG:4326", MAP_PROJECTION),
       zoom: 7,
     }),
-    controls: ol.control.defaults
-      .defaults()
-      .extend([new ol.control.ScaleLine(), new ol.control.FullScreen()]),
+    controls: ol.control.defaults.defaults().extend([
+      new ol.control.ScaleLine(),
+      new ol.control.FullScreen(),
+      new ol.control.Control({
+        element: (() => {
+          const e = document.createElement("div");
+          e.className = "ol-unselectable ol-control ol-refresh-control";
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "ol-refresh-button";
+          b.title = "Refresh page";
+          b.setAttribute("aria-label", "Refresh page");
+          b.textContent = String.fromCharCode(8635);
+          b.addEventListener("click", () => window.location.reload());
+          e.appendChild(b);
+          return e;
+        })(),
+      }),
+    ]),
   });
 let vectorLayers = [];
 !(function () {
@@ -906,13 +922,11 @@ let vectorLayers = [];
                     ? t.getExtent()
                     : null);
         s && s[0] !== 1 / 0
-          ? map
-              .getView()
-              .fit(s, {
-                padding: [60, 60, 60, 60],
-                duration: !0 === e.get("parquetViewport") ? 0 : 600,
-                maxZoom: 19,
-              })
+          ? map.getView().fit(s, {
+              padding: [60, 60, 60, 60],
+              duration: !0 === e.get("parquetViewport") ? 0 : 600,
+              maxZoom: 19,
+            })
           : k("⚠ No extent available for this layer");
       }
     }
@@ -937,6 +951,14 @@ let vectorLayers = [];
       map.addLayer(vectorLayers[e]);
   }
   function Z() {
+    if (
+      Y &&
+      window.MapToolManager &&
+      typeof window.MapToolManager.layoutPanels === "function"
+    ) {
+      window.MapToolManager.layoutPanels();
+      return;
+    }
     var e,
       t,
       r = m.getBoundingClientRect(),
@@ -1582,6 +1604,12 @@ let vectorLayers = [];
                     : e,
               c = new window.pmtiles.PMTiles(s),
               d = await c.getHeader(),
+              h =
+                1 === d.tileType && "function" == typeof c.getMetadata
+                  ? await c.getMetadata().catch(function () {
+                      return null;
+                    })
+                  : null,
               p =
                 "string" == typeof e && 0 === e.indexOf(PMTILES_CADASTRAL_URL),
               u = p ? Math.max(d.minZoom, 11) : d.minZoom,
@@ -1628,12 +1656,13 @@ let vectorLayers = [];
                       }),
                     }),
                   ),
-                  (function (e) {
+                  (function (e, cacheNamespace) {
                     var t = e.getZxy.bind(e),
                       r = new Map(),
                       n = new Map(),
                       o = 0,
-                      a = 8388608;
+                      a = 8388608,
+                      dbPromise = null;
                     function i(e) {
                       if (!e || !e.data) return e;
                       var t = e.data;
@@ -1641,8 +1670,117 @@ let vectorLayers = [];
                         data: t.slice ? t.slice(0) : new Uint8Array(t).slice(),
                       });
                     }
+                    function openTileDb() {
+                      if (!window.indexedDB) return Promise.resolve(null);
+                      if (!dbPromise)
+                        dbPromise = new Promise(function (resolve) {
+                          var request = indexedDB.open(
+                            "lm3-pmtiles-tile-cache",
+                            2,
+                          );
+                          request.onupgradeneeded = function () {
+                            var db = request.result;
+                            db.objectStoreNames.contains("tiles") ||
+                              db.createObjectStore("tiles");
+                            db.objectStoreNames.contains("meta") ||
+                              db.createObjectStore("meta");
+                          };
+                          request.onsuccess = function () {
+                            resolve(request.result);
+                          };
+                          request.onerror = function () {
+                            resolve(null);
+                          };
+                          request.onblocked = function () {
+                            resolve(null);
+                          };
+                        });
+                      return dbPromise;
+                    }
+                    function readTileDb(key) {
+                      return openTileDb()
+                        .then(function (db) {
+                          return db
+                            ? new Promise(function (resolve) {
+                                try {
+                                  var request = db
+                                    .transaction("tiles", "readonly")
+                                    .objectStore("tiles")
+                                    .get(key);
+                                  request.onsuccess = function () {
+                                    resolve(
+                                      (request.result && request.result.tile) ||
+                                        null,
+                                    );
+                                  };
+                                  request.onerror = function () {
+                                    resolve(null);
+                                  };
+                                } catch (ignore) {
+                                  resolve(null);
+                                }
+                              })
+                            : null;
+                        })
+                        .catch(function () {
+                          return null;
+                        });
+                    }
+                    function writeTileDb(key, tile) {
+                      return openTileDb()
+                        .then(function (db) {
+                          if (!db || !tile || !tile.data) return;
+                          try {
+                            var size =
+                                tile.data.byteLength || tile.data.length || 0,
+                              limit = 268435456;
+                            if (size > limit) return;
+                            var savedAt = Date.now(),
+                              tx = db.transaction(
+                                ["tiles", "meta"],
+                                "readwrite",
+                              ),
+                              tiles = tx.objectStore("tiles"),
+                              meta = tx.objectStore("meta");
+                            tiles.put({ tile: tile, savedAt: savedAt }, key);
+                            meta.put(
+                              { key: key, size: size, savedAt: savedAt },
+                              key,
+                            );
+                            var all = meta.getAll();
+                            all.onsuccess = function () {
+                              var entries = all.result || [],
+                                total = entries.reduce(function (sum, entry) {
+                                  return sum + (entry.size || 0);
+                                }, 0);
+                              if (total > limit) {
+                                entries.sort(function (a, b) {
+                                  return a.savedAt - b.savedAt;
+                                });
+                                for (
+                                  var i = 0;
+                                  i < entries.length && total > limit;
+                                  i++
+                                ) {
+                                  tiles.delete(entries[i].key);
+                                  meta.delete(entries[i].key);
+                                  total -= entries[i].size || 0;
+                                }
+                              }
+                            };
+                          } catch (ignore) {}
+                        })
+                        .catch(function () {});
+                    }
                     e.getZxy = function (e, l, s, c) {
-                      var d = e + "/" + l + "/" + s;
+                      var d =
+                        String(cacheNamespace || "pmtiles") +
+                        "/" +
+                        e +
+                        "/" +
+                        l +
+                        "/" +
+                        s;
                       if (r.has(d)) {
                         var p = r.get(d);
                         return (
@@ -1671,7 +1809,17 @@ let vectorLayers = [];
                           controller: f,
                           consumers: 0,
                           settled: !1,
-                        }).promise = t(e, l, s, f ? f.signal : void 0)
+                        }).promise = readTileDb(d)
+                          .then(function (cached) {
+                            return cached
+                              ? cached
+                              : t(e, l, s, f ? f.signal : void 0).then(
+                                  function (tile) {
+                                    writeTileDb(d, tile);
+                                    return tile;
+                                  },
+                                );
+                          })
                           .then(function (e) {
                             var t =
                               (e &&
@@ -1726,7 +1874,14 @@ let vectorLayers = [];
                             );
                       });
                     };
-                  })(c)));
+                  })(
+                    c,
+                    typeof e === "string"
+                      ? e
+                      : e && e.name
+                        ? e.name + ":" + e.size + ":" + e.lastModified
+                        : "pmtiles",
+                  )));
             else {
               if (!(d.tileType >= 2 && d.tileType <= 5))
                 throw new Error("Unsupported PMTiles tile type: " + d.tileType);
@@ -1735,6 +1890,18 @@ let vectorLayers = [];
             (a.setVisible(r),
               a.set("pmtilesType", i),
               a.set("pmtilesBounds", [d.minLon, d.minLat, d.maxLon, d.maxLat]),
+              h &&
+                Array.isArray(h.vector_layers) &&
+                a.set(
+                  "pmtilesAttributeFields",
+                  Array.from(
+                    new Set(
+                      h.vector_layers.reduce(function (e, t) {
+                        return e.concat(Object.keys(t.fields || {}));
+                      }, []),
+                    ),
+                  ),
+                ),
               a.set("pmtilesZoomRange", [u, m]),
               "vector" === i &&
                 p &&
@@ -2136,15 +2303,17 @@ let vectorLayers = [];
                     if (c.loaded) {
                       var t = e.getVisible() ? "visible" : "none",
                         r = e.get("pmtilesFillOpacity");
-                      ([
-                        s,
-                        s + "-outline",
-                        s + "-labels",
-                        s + "-visible-labels",
-                      ].forEach(function (id) {
-                        c.map.getLayer(id) &&
-                          c.map.setLayoutProperty(id, "visibility", t);
-                      }),
+                      ((l.style.display = e.getVisible() ? "" : "none"),
+                        e.getVisible() && c.map.resize(),
+                        [
+                          s,
+                          s + "-outline",
+                          s + "-labels",
+                          s + "-visible-labels",
+                        ].forEach(function (id) {
+                          c.map.getLayer(id) &&
+                            c.map.setLayoutProperty(id, "visibility", t);
+                        }),
                         c.map.setPaintProperty(
                           s,
                           "fill-opacity",
