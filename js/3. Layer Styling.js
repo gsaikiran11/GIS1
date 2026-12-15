@@ -172,8 +172,9 @@
         var fields = [];
         if (!layer || !layer.getSource()) return fields;
 
+        var cachedFields = layer.get("pmtilesAttributeFields");
+        if (Array.isArray(cachedFields)) fields = cachedFields.slice();
         var features = layer.getSource().getFeatures();
-        if (!features.length) return fields;
 
         features.some(function (feature) {
             var props = feature.getProperties();
@@ -185,6 +186,24 @@
             });
             return fields.length > 0;
         });
+
+        var glMap = layer.get("pmtilesMapLibreMap");
+        if (glMap && glMap.isStyleLoaded()) {
+            try {
+                var sourceId = layer.get("pmtilesMapLibreSource") || "cadastral";
+                var sourceLayer = layer.get("pmtilesMapLibreSourceLayer");
+                var renderedSourceFeatures = glMap.querySourceFeatures(sourceId, sourceLayer ? { sourceLayer: sourceLayer } : undefined);
+                renderedSourceFeatures.forEach(function (feature) {
+                    Object.keys(feature.properties || {}).forEach(function (key) {
+                        if (fields.indexOf(key) === -1) fields.push(key);
+                    });
+                });
+            } catch (ignore) {}
+            ["objectid_1", "objectid"].forEach(function (field) {
+                if (fields.indexOf(field) === -1) fields.push(field);
+            });
+            layer.set("pmtilesAttributeFields", fields.slice());
+        }
 
         return fields.sort();
     }
@@ -404,6 +423,13 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
     color: var(--ui-text-muted, #5b6472);\
     text-transform: uppercase;\
     letter-spacing: .3px;\
+}\
+\
+.dse-hint {\
+    margin: -2px 0 7px;\
+    color: var(--ui-text-muted, #687386);\
+    font-size: 10px;\
+    line-height: 1.35;\
 }\
 \
 .dse-body select,\
@@ -775,6 +801,27 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
 '    </div>' +
 '  </div>' +
 
+/* === POINT MARKER SECTION === */
+'  <div class="dse-sec open" id="dse-sec-point">' +
+'    <div class="dse-sec-head" data-target="point">' +
+'      <span>📍 Point Markers</span><span class="dse-sec-caret">▶</span>' +
+'    </div>' +
+'    <div class="dse-sec-body">' +
+'      <label>Marker shape</label>' +
+'      <select id="dse-point-shape">' +
+'        <option value="circle">Circle</option>' +
+'        <option value="square">Square</option>' +
+'        <option value="triangle">Triangle</option>' +
+'        <option value="diamond">Diamond</option>' +
+'        <option value="star">Star</option>' +
+'      </select>' +
+'      <label>Marker radius (px)</label>' +
+'      <input type="number" id="dse-point-radius" min="0" max="30" step="1" value="6">' +
+'      <div class="dse-hint">Set radius to 0 to hide point markers.</div>' +
+'      <div class="dse-hint">Point and MultiPoint features use the fill and border colors above.</div>' +
+'    </div>' +
+'  </div>' +
+
 /* === CATEGORIZED SECTION === */
 '  <div class="dse-sec" id="dse-sec-category">' +
 '    <div class="dse-sec-head" data-target="category">' +
@@ -867,6 +914,8 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
         el.fillOpacityVal= document.getElementById("dse-fill-opacity-val");
         el.strokeColor   = document.getElementById("dse-stroke-color");
         el.strokeWidth   = document.getElementById("dse-stroke-width");
+        el.pointShape    = document.getElementById("dse-point-shape");
+        el.pointRadius   = document.getElementById("dse-point-radius");
         el.catField      = document.getElementById("dse-cat-field");
         el.catList       = document.getElementById("dse-cat-list");
         el.catSection    = document.getElementById("dse-sec-category");
@@ -966,12 +1015,8 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
 
     function populateFields(layer) {
         var fields = getLayerFields(layer);
-        if (layer && layer.get("pmtilesMapLibreMap")) {
-            ["objectid_1", "objectid"].forEach(function (field) {
-                if (fields.indexOf(field) === -1) fields.push(field);
-            });
-            fields.sort();
-        }
+        var selectedLabelField = el.labelField.value;
+        var selectedCategoryField = el.catField.value;
 
         el.labelField.innerHTML = '<option value="">-- Select --</option>';
         el.catField.innerHTML = '<option value="">-- Select --</option>';
@@ -985,6 +1030,43 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
             o2.value = field; o2.textContent = field;
             el.catField.appendChild(o2);
         });
+        if (fields.indexOf(selectedLabelField) !== -1) el.labelField.value = selectedLabelField;
+        if (fields.indexOf(selectedCategoryField) !== -1) el.catField.value = selectedCategoryField;
+
+        if (layer && layer.get("pmtilesMapLibreMap")) {
+            var pmMap = layer.get("pmtilesMapLibreMap");
+            var fieldListener = layer.get("pmtilesFieldsVisibilityListener");
+            if (!fieldListener) {
+                fieldListener = function () {
+                    if (!layer.getVisible()) return;
+                    var refresh = function () {
+                        if (currentLayer !== layer) return;
+                        var savedConfig = getSavedStyles()[getLayerKey(layer)] || {};
+                        var labelField = el.labelField.value || savedConfig.labelField;
+                        var categoryField = el.catField.value || savedConfig.categoryField;
+                        populateFields(layer);
+                        if (Array.prototype.some.call(el.labelField.options, function (option) { return option.value === labelField; })) el.labelField.value = labelField;
+                        if (Array.prototype.some.call(el.catField.options, function (option) { return option.value === categoryField; })) el.catField.value = categoryField;
+                    };
+                    if (pmMap.isStyleLoaded()) pmMap.once("idle", refresh);
+                };
+                layer.on("change:visible", fieldListener);
+                layer.set("pmtilesFieldsVisibilityListener", fieldListener);
+            }
+            if (layer.getVisible() && pmMap.isStyleLoaded() && !layer.get("pmtilesFieldsCacheWarm")) {
+                var warmFields = function () {
+                    layer.set("pmtilesFieldsCacheWarm", true);
+                    if (currentLayer !== layer) return;
+                    var savedConfig = getSavedStyles()[getLayerKey(layer)] || {};
+                    var labelField = el.labelField.value || savedConfig.labelField;
+                    var categoryField = el.catField.value || savedConfig.categoryField;
+                    populateFields(layer);
+                    if (Array.prototype.some.call(el.labelField.options, function (option) { return option.value === labelField; })) el.labelField.value = labelField;
+                    if (Array.prototype.some.call(el.catField.options, function (option) { return option.value === categoryField; })) el.catField.value = categoryField;
+                };
+                pmMap.once("idle", warmFields);
+            }
+        }
     }
 
     function populateCategoryValues() {
@@ -1033,6 +1115,12 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
     /* ========================================================
        14. STYLE CONFIG & APPLY
        ======================================================== */
+    function normalizePointRadius(value, fallback) {
+        var radius = value === "" || value === null || value === undefined ? NaN : Number(value);
+        if (!isFinite(radius)) radius = fallback === undefined ? 6 : fallback;
+        return Math.max(0, Math.min(30, radius));
+    }
+
     function getCurrentStyleConfig() {
         var config = {
             styleType: el.styleType.value,
@@ -1040,6 +1128,8 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
             fillOpacity: parseFloat(el.fillOpacity.value),
             strokeColor: el.strokeColor.value,
             strokeWidth: parseFloat(el.strokeWidth.value),
+            pointShape: el.pointShape.value || "circle",
+            pointRadius: normalizePointRadius(el.pointRadius.value, 6),
             categoryField: el.catField.value,
             categoryColors: {},
             labelEnabled: el.labelEnabled.checked,
@@ -1126,6 +1216,34 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
         clipped = clipped.filter(Boolean);
         var outer = clipped[0], minY = extent[3], maxY = extent[1];
         outer.forEach(function (p) { minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]); });
+        function ringCentroid(ring) {
+            var twiceArea = 0, x = 0, y = 0;
+            for (var i = 1; i < ring.length; i++) {
+                var cross = ring[i - 1][0] * ring[i][1] - ring[i][0] * ring[i - 1][1];
+                twiceArea += cross;
+                x += (ring[i - 1][0] + ring[i][0]) * cross;
+                y += (ring[i - 1][1] + ring[i][1]) * cross;
+            }
+            return Math.abs(twiceArea) < 1e-8 ? null : { point: [x / (3 * twiceArea), y / (3 * twiceArea)], area: Math.abs(twiceArea / 2) };
+        }
+        function inRing(point, ring) {
+            var inside = false;
+            for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                var a = ring[i], b = ring[j];
+                if ((a[1] > point[1]) !== (b[1] > point[1]) && point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+            }
+            return inside;
+        }
+        var centroid = ringCentroid(clipped[0]);
+        if (centroid) {
+            var weightedX = centroid.point[0] * centroid.area, weightedY = centroid.point[1] * centroid.area, netArea = centroid.area;
+            for (var holeIndex = 1; holeIndex < clipped.length; holeIndex++) {
+                var hole = ringCentroid(clipped[holeIndex]);
+                if (hole) { weightedX -= hole.point[0] * hole.area; weightedY -= hole.point[1] * hole.area; netArea -= hole.area; }
+            }
+            var center = netArea > 1e-8 ? [weightedX / netArea, weightedY / netArea] : centroid.point;
+            if (inRing(center, clipped[0]) && !clipped.slice(1).some(function (ring) { return inRing(center, ring); })) return center;
+        }
         var scanYs = [];
         clipped.forEach(function (ring) { ring.forEach(function (p) { if (p[1] > minY && p[1] < maxY) scanYs.push(p[1]); }); });
         scanYs.push(minY, maxY);
@@ -1189,13 +1307,75 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
     }
 
     function createFeatureStyles(feature, config, fillColor) {
+        var markerFill = new ol.style.Fill({ color: hexToRgba(fillColor, config.fillOpacity) });
+        var markerStroke = new ol.style.Stroke({ color: config.strokeColor, width: config.strokeWidth });
+        var markerRadius = normalizePointRadius(config.pointRadius, 6);
+        var markerShape = config.pointShape || "circle";
+        var markerImage = null;
+        if (markerRadius > 0) {
+            if (markerShape === "circle") {
+                markerImage = new ol.style.Circle({ radius: markerRadius, fill: markerFill, stroke: markerStroke });
+            } else {
+                var regularShapeOptions = {
+                    points: markerShape === "triangle" ? 3 : markerShape === "star" ? 5 : 4,
+                    radius: markerRadius,
+                    fill: markerFill,
+                    stroke: markerStroke
+                };
+                if (markerShape === "star") regularShapeOptions.radius2 = markerRadius * 0.48;
+                if (markerShape === "square") regularShapeOptions.angle = Math.PI / 4;
+                markerImage = new ol.style.RegularShape(regularShapeOptions);
+            }
+        }
         var styles = [new ol.style.Style({
-            fill: new ol.style.Fill({ color: hexToRgba(fillColor, config.fillOpacity) }),
-            stroke: new ol.style.Stroke({ color: config.strokeColor, width: config.strokeWidth })
+            fill: markerFill,
+            stroke: markerStroke,
+            image: markerImage
         })];
         var labelStyle = createLabelStyle(feature, config);
         if (labelStyle) styles.push(labelStyle);
         return styles;
+    }
+
+    function createMapLibreMarkerImage(shape) {
+        var size = 64, center = size / 2, radius = 18;
+        var canvas = document.createElement("canvas");
+        canvas.width = canvas.height = size;
+        var context = canvas.getContext("2d");
+        context.fillStyle = "#ffffff";
+        context.beginPath();
+
+        if (shape === "square") {
+            context.rect(center - radius, center - radius, radius * 2, radius * 2);
+        } else if (shape === "triangle") {
+            context.moveTo(center, center - radius);
+            context.lineTo(center + radius, center + radius * 0.8);
+            context.lineTo(center - radius, center + radius * 0.8);
+            context.closePath();
+        } else if (shape === "diamond") {
+            context.moveTo(center, center - radius);
+            context.lineTo(center + radius, center);
+            context.lineTo(center, center + radius);
+            context.lineTo(center - radius, center);
+            context.closePath();
+        } else {
+            var points = shape === "star" ? 10 : 32;
+            for (var i = 0; i < points; i++) {
+                var angle = -Math.PI / 2 + (i * Math.PI * 2) / points;
+                var pointRadius = shape === "star" && i % 2 ? radius * 0.48 : radius;
+                var x = center + Math.cos(angle) * pointRadius;
+                var y = center + Math.sin(angle) * pointRadius;
+                if (i === 0) context.moveTo(x, y); else context.lineTo(x, y);
+            }
+            context.closePath();
+        }
+
+        context.fill();
+        return {
+            width: size,
+            height: size,
+            data: context.getImageData(0, 0, size, size).data
+        };
     }
 
     function createSingleStyle(config) {
@@ -1231,10 +1411,16 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
         }
 
         if (glMap && glFillId && glSourceLayer) {
+            var pointId = glFillId + "-points";
+            var previousRefreshLabels = layer.get("pmtilesVisibleCenterListener");
+            if (previousRefreshLabels) {
+                glMap.off("idle", previousRefreshLabels);
+                layer.set("pmtilesVisibleCenterListener", null);
+            }
             var syncVisibility = function () {
                 if (!glMap.isStyleLoaded()) return;
                 var visibility = layer.getVisible() ? "visible" : "none";
-                [glFillId, glFillId + "-outline", glFillId + "-labels", glFillId + "-visible-labels"].forEach(function (id) {
+                [glFillId, glFillId + "-outline", glFillId + "-points", glFillId + "-labels", glFillId + "-visible-labels"].forEach(function (id) {
                     if (glMap.getLayer(id)) glMap.setLayoutProperty(id, "visibility", visibility);
                 });
             };
@@ -1249,7 +1435,9 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
                 var source = glMap.getSource(sourceId);
                 if (!source) return;
                 var size = glMap.getCanvas().getBoundingClientRect();
-                var features = glMap.queryRenderedFeatures([[0, 0], [size.width, size.height]], { layers: [glFillId] });
+                var renderedLayerIds = [glFillId];
+                if (glMap.getLayer(pointId)) renderedLayerIds.push(pointId);
+                var features = glMap.queryRenderedFeatures([[0, 0], [size.width, size.height]], { layers: renderedLayerIds });
                 var labels = [], seen = Object.create(null);
                 features.forEach(function (feature) {
                     var value = feature.properties && feature.properties[config.labelField];
@@ -1257,6 +1445,18 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
                     var key = String(feature.id != null ? feature.id : value + ":" + JSON.stringify(feature.geometry));
                     if (seen[key]) return;
                     seen[key] = true;
+                    var geometryType = feature.geometry && feature.geometry.type;
+                    if (geometryType === "Point" || geometryType === "MultiPoint") {
+                        var pointCoordinates = geometryType === "Point" ? [feature.geometry.coordinates] : feature.geometry.coordinates;
+                        pointCoordinates.forEach(function (coordinate) {
+                            var screenPoint = glMap.project(coordinate);
+                            if (screenPoint.x < 0 || screenPoint.x > size.width || screenPoint.y < 0 || screenPoint.y > size.height) return;
+                            var ll = glMap.unproject(screenPoint);
+                            var pointProperties = {}; pointProperties[config.labelField] = String(value);
+                            labels.push({ type: "Feature", geometry: { type: "Point", coordinates: [ll.lng, ll.lat] }, properties: pointProperties });
+                        });
+                        return;
+                    }
                     var polygons = feature.geometry && feature.geometry.type === "Polygon" ? [feature.geometry.coordinates] :
                         feature.geometry && feature.geometry.type === "MultiPolygon" ? feature.geometry.coordinates : [];
                     var bestPoint = null, bestArea = 0;
@@ -1265,9 +1465,19 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
                         var projected = rings.map(function (ring) {
                             return ring.map(function (coord) { var p = glMap.project(coord); return [p.x, p.y]; });
                         });
-                        var clippedOuter = clipRingToExtent(projected[0], [0, 0, size.width, size.height]);
+                        var labelExtent = [0, 0, size.width, size.height];
+                        if (config.labelPlacement === "point") {
+                            labelExtent = [Infinity, Infinity, -Infinity, -Infinity];
+                            projected[0].forEach(function (p) {
+                                labelExtent[0] = Math.min(labelExtent[0], p[0]);
+                                labelExtent[1] = Math.min(labelExtent[1], p[1]);
+                                labelExtent[2] = Math.max(labelExtent[2], p[0]);
+                                labelExtent[3] = Math.max(labelExtent[3], p[1]);
+                            });
+                        }
+                        var clippedOuter = clipRingToExtent(projected[0], labelExtent);
                         if (!clippedOuter || clippedOuter.length < 3) return;
-                        var point = visiblePolygonInteriorPoint(projected, [0, 0, size.width, size.height]);
+                        var point = visiblePolygonInteriorPoint(projected, labelExtent);
                         if (!point) return;
                         var twiceArea = 0;
                         for (var i = 0, j = clippedOuter.length - 1; i < clippedOuter.length; j = i++) {
@@ -1282,7 +1492,7 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
                         labels.push({ type: "Feature", geometry: { type: "Point", coordinates: [ll.lng, ll.lat] }, properties: properties });
                     }
                 });
-                var dataKey = labels.map(function (feature) {
+                var dataKey = config.labelPlacement + ":" + config.labelField + ":" + labels.map(function (feature) {
                     return feature.properties[config.labelField] + "@" + feature.geometry.coordinates[0].toFixed(2) + "," + feature.geometry.coordinates[1].toFixed(2);
                 }).join("|");
                 if (layer.get("pmtilesVisibleCenterDataKey") !== dataKey) {
@@ -1330,10 +1540,70 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
                 glMap.setPaintProperty(lineId, "line-color", config.strokeColor || "#000000");
                 glMap.setPaintProperty(lineId, "line-width", config.strokeWidth == null ? 1 : config.strokeWidth);
 
+                // Point overlays are style layers in the browser; they do not
+                // add or modify anything in the PMTiles archive/server.
+                // Remove the overlay entirely at radius 0 so its stroke cannot
+                // leave a one-pixel dot behind.
+                var markerRadius = normalizePointRadius(config.pointRadius, 6);
+                var markerShape = ["circle", "square", "triangle", "diamond", "star"].indexOf(config.pointShape) >= 0
+                    ? config.pointShape : "circle";
+                var desiredPointLayerType = markerShape === "circle" ? "circle" : "symbol";
+                var existingPointLayer = glMap.getLayer(pointId);
+
+                if (markerRadius === 0) {
+                    if (existingPointLayer) glMap.removeLayer(pointId);
+                } else {
+                    var markerImageId = desiredPointLayerType === "symbol"
+                        ? pointId + "-icon-" + markerShape : null;
+                    if (markerImageId && !glMap.hasImage(markerImageId)) {
+                        glMap.addImage(markerImageId, createMapLibreMarkerImage(markerShape), { sdf: true });
+                    }
+                    if (existingPointLayer && existingPointLayer.type !== desiredPointLayerType) {
+                        glMap.removeLayer(pointId);
+                        existingPointLayer = null;
+                    }
+
+                    if (!existingPointLayer) {
+                        var pointLayerDefinition = {
+                            id: pointId,
+                            type: desiredPointLayerType,
+                            source: layer.get("pmtilesMapLibreSource") || "cadastral",
+                            "source-layer": glSourceLayer
+                        };
+                        if (desiredPointLayerType === "symbol") {
+                            pointLayerDefinition.filter = ["==", "$type", "Point"];
+                            pointLayerDefinition.layout = {
+                                "icon-image": markerImageId,
+                                "icon-size": 1,
+                                "icon-allow-overlap": true,
+                                "icon-ignore-placement": true
+                            };
+                        }
+                        glMap.addLayer(pointLayerDefinition);
+                    }
+
+                    if (desiredPointLayerType === "circle") {
+                        glMap.setPaintProperty(pointId, "circle-color", fillColor);
+                        glMap.setPaintProperty(pointId, "circle-opacity", config.fillOpacity == null ? 0.45 : config.fillOpacity);
+                        glMap.setPaintProperty(pointId, "circle-radius", markerRadius);
+                        glMap.setPaintProperty(pointId, "circle-stroke-color", config.strokeColor || "#000000");
+                        glMap.setPaintProperty(pointId, "circle-stroke-width", config.strokeWidth == null ? 1 : config.strokeWidth);
+                    } else {
+                        glMap.setLayoutProperty(pointId, "icon-image", markerImageId);
+                        glMap.setLayoutProperty(pointId, "icon-size", markerRadius / 18);
+                        glMap.setPaintProperty(pointId, "icon-color", fillColor);
+                        glMap.setPaintProperty(pointId, "icon-opacity", config.fillOpacity == null ? 0.45 : config.fillOpacity);
+                        glMap.setPaintProperty(pointId, "icon-halo-color", config.strokeColor || "#000000");
+                        glMap.setPaintProperty(pointId, "icon-halo-width", config.strokeWidth == null ? 1 : config.strokeWidth);
+                        glMap.setPaintProperty(pointId, "icon-halo-blur", 0);
+                    }
+                    glMap.setLayoutProperty(pointId, "visibility", layer.getVisible() ? "visible" : "none");
+                }
+
                 var labelId = glFillId + "-labels";
                 var visibleLabelId = glFillId + "-visible-labels";
                 if (config.labelEnabled && config.labelField) {
-                    if (config.labelPlacement === "visible-center") {
+                    if (config.labelPlacement === "visible-center" || config.labelPlacement === "point") {
                         if (!glMap.getSource(glFillId + "-visible-label-source")) {
                             glMap.addSource(glFillId + "-visible-label-source", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
                             layer.set("pmtilesVisibleCenterDataKey", null);
@@ -1377,7 +1647,8 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
                             "source-layer": glSourceLayer,
                             layout: {
                                 "text-field": ["to-string", ["get", config.labelField]],
-                                "symbol-placement": "point"
+                                "symbol-placement": config.labelPlacement === "line" ? "line-center" : "point",
+                                "symbol-avoid-edges": config.labelPlacement === "line"
                             }
                         });
                     }
@@ -1385,7 +1656,8 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
                     glMap.setLayoutProperty(labelId, "text-size", config.labelSize || 12);
                     glMap.setLayoutProperty(labelId, "text-font", ["Open Sans Regular"]);
                     glMap.setLayoutProperty(labelId, "text-allow-overlap", true);
-                    glMap.setLayoutProperty(labelId, "symbol-placement", "point");
+                    glMap.setLayoutProperty(labelId, "symbol-placement", config.labelPlacement === "line" ? "line-center" : "point");
+                    glMap.setLayoutProperty(labelId, "symbol-avoid-edges", config.labelPlacement === "line");
                     applyLabelZoomRange(labelId);
                     glMap.setPaintProperty(labelId, "text-color", config.labelColor || "#000000");
                     glMap.setPaintProperty(labelId, "text-halo-color", config.labelStrokeColor || "#ffffff");
@@ -1446,6 +1718,8 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
             currentLayer.set("pmtilesVisibleCenterDataKey", null);
             var lineId = glFillId + "-outline";
             if (glMap.getLayer(lineId)) glMap.removeLayer(lineId);
+            var pointId = glFillId + "-points";
+            if (glMap.getLayer(pointId)) glMap.removeLayer(pointId);
         }
         if (!(glMap && glFillId && glSourceLayer)) {
             var src = currentLayer.getSource();
@@ -1473,6 +1747,8 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
         el.fillOpacity.value = "0.45";
         el.strokeColor.value = "#000000";
         el.strokeWidth.value = "1";
+        el.pointShape.value = "circle";
+        el.pointRadius.value = "6";
         el.labelEnabled.checked = false;
         el.labelColor.value = "#000000";
         el.labelSize.value = "12";
@@ -1514,6 +1790,8 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
             }
             if (config.strokeColor) el.strokeColor.value = config.strokeColor;
             if (config.strokeWidth !== undefined) el.strokeWidth.value = config.strokeWidth;
+            if (config.pointShape) el.pointShape.value = config.pointShape;
+            if (config.pointRadius !== undefined) el.pointRadius.value = normalizePointRadius(config.pointRadius, 6);
             if (config.categoryField) el.catField.value = config.categoryField;
             if (config.labelEnabled !== undefined) el.labelEnabled.checked = config.labelEnabled;
             if (config.labelField) el.labelField.value = config.labelField;
@@ -1563,6 +1841,10 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
        ======================================================== */
     function positionPanel() {
         if (!panel || !button || !panelOpen) return;
+        if (window.MapToolManager && typeof window.MapToolManager.layoutPanels === 'function') {
+            window.MapToolManager.layoutPanels();
+            return;
+        }
         var pad = 8, vw = window.innerWidth, vh = window.innerHeight;
         var b = button.getBoundingClientRect();
 
