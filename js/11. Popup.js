@@ -1,4 +1,3 @@
-
 // ============================================================
 // 📋 STAGE 5 — FEATURE INFORMATION POPUP v3.0
 // OpenLayers 10.x | Modern UI | Floating Card
@@ -319,7 +318,8 @@
     }
 
     map.on('singleclick', function (evt) {
-        if (window.stage14MeasureActive ||
+        if (window.topologyErrorToolActive ||
+            window.stage14MeasureActive ||
             window.parcelSubdivisionToolActive ||
             window.msdDivisionActive) return;
 
