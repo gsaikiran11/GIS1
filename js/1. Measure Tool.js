@@ -1,4 +1,3 @@
-
 // ============================================================
 // 📐 STAGE 14 — ADVANCED MEASURE TOOL  (v2.3)
 // QGIS2WEB + OPENLAYERS  —  SINGLE FILE, DROP-IN
@@ -831,6 +830,10 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
        ======================================================== */
     function positionPanel() {
         if (!panel || !button || !panelOpen) return;
+        if (window.MapToolManager && typeof window.MapToolManager.layoutPanels === "function") {
+            window.MapToolManager.layoutPanels();
+            return;
+        }
         var pad = 8, vw = window.innerWidth, vh = window.innerHeight;
         var b = button.getBoundingClientRect();
 
@@ -1105,6 +1108,9 @@ body.drag-edit-mode #' + CONFIG.buttonId + ':hover,\
 
         document.addEventListener("keydown", function (e) {
             if (e.key === "Escape") {
+                if (e.target && e.target.closest && e.target.closest(
+                    'input, select, textarea, [contenteditable="true"]'
+                )) return;
                 if (active) stopMeasure();
                 if (panelOpen) closePanel();
             }
