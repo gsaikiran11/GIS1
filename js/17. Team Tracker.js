@@ -509,7 +509,7 @@
   }
 
    function renderGuestToggle(active) {
-   return '<div class="wtt-guest-toggle"><span>Anonymous guest sharing</span><button class="wtt-toggle" type="button" data-action="toggle-guest-sharing" aria-pressed="' + active + '" aria-label="' + (active ? 'Turn off' : 'Turn on') + ' anonymous guest sharing">' + (active ? 'On' : 'Off') + '</button></div>';
+   return '<div class="wtt-guest-toggle"><span>Location Sharing</span><button class="wtt-toggle" type="button" data-action="toggle-guest-sharing" aria-pressed="' + active + '" aria-label="' + (active ? 'Turn off' : 'Turn on') + ' Location sharing">' + (active ? 'On' : 'Off') + '</button></div>';
   }
 
   function renderSetup() {
